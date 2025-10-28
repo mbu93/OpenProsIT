@@ -5,8 +5,9 @@ from pathlib import Path
 import shutil
 from typing import List, Tuple, Union
 
-import matplotlib.pyplot as plt
 import numpy as np
+
+import matplotlib.pyplot as plt
 import pandas as pd
 from scipy.ndimage import binary_dilation, binary_erosion, find_objects, label
 from skimage import color
@@ -41,19 +42,21 @@ def count_and_measure_objects(
     bsum = (binary > 0).sum()
     binary = binary_erosion(binary, iterations=iterations)
     lbinary = label(binary)[0]
-    objs = [x for x in find_objects(lbinary) if np.prod(binary[x].shape) * mppx * mppy * downscale > 50 * 50]
+    objs = [x for x in find_objects(lbinary)]
     img_out = os.path.join(outpath, "object_images", filename)
     if os.path.exists(img_out):
         shutil.rmtree(img_out)
     os.makedirs(img_out)
 
     for i, obj in enumerate(objs):
+        if np.prod(binary[obj].shape) * mppx * mppy * (downscale **2) < 50 * 50:
+            continue
         # If the index is not in the DataFrame, add it
         plt.imsave(os.path.join(img_out, f"{i}.jpg"), img[obj], cmap="gray")
         part = (lbinary == (i + 1)).astype('uint8')
         part = binary_dilation(part, iterations=iterations)
         entry = {
-            "obj_size (mm²)": part.sum() * mppx * mppy * 1e-6,
+            "obj_size (mm²)": part.sum() * mppx * mppy * 1e-6 * downscale**2,
             "measured": datetime.datetime.now(),
         }
         try:
@@ -71,7 +74,7 @@ def count_and_measure_objects(
             # If the index is already present, update the value
     df.index.names = ["slide_id", "obj_id"]
     df = df.sort_values(["slide_id", "obj_size (mm²)"])
-    df.to_csv(outfile, sep=";")
+    df.to_csv(outfile, sep=";", float_format="%.10f",)
     return (
         color.label2rgb(lbinary) * 255,
         (bsum / np.prod(binary.shape)) * total_area,
